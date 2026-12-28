@@ -36,7 +36,7 @@ import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
-import { echoPhoneEnabled, parseCoexistenceTextEchoes } from '@/lib/whatsapp/coexistence-echo'
+import { echoPhoneEnabled, parseCoexistenceEchoes } from '@/lib/whatsapp/coexistence-echo'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 
 // The `after()` callback in POST runs within this route's max duration.
@@ -449,7 +449,7 @@ async function processWebhook(
 }
 
 async function processCoexistenceEcho(raw: unknown, wabaId: string, signer: WebhookSigner) {
-  const parsed = parseCoexistenceTextEchoes(raw)
+  const parsed = parseCoexistenceEchoes(raw)
   if (!parsed?.messages.length || !/^\d{1,32}$/.test(wabaId) ||
       !echoPhoneEnabled(parsed.phoneId, process.env.META_COEXISTENCE_ECHO_PHONE_IDS)) return
 
@@ -462,6 +462,7 @@ async function processCoexistenceEcho(raw: unknown, wabaId: string, signer: Webh
       !(await isSignedByAccountApp(db, config, signer))) return
 
   for (const echo of parsed.messages) {
+    if (echo.kind !== 'text' && !echoPhoneEnabled(parsed.phoneId, process.env.META_COEXISTENCE_MEDIA_PHONE_IDS)) continue
     // Deliberately omit contacts[] fallback: the payload describes the
     // recipient, not the business that sent the message.
     const identity = resolveInboundIdentity({ from: echo.recipientPhone, from_user_id: echo.recipientUserId })
@@ -470,13 +471,18 @@ async function processCoexistenceEcho(raw: unknown, wabaId: string, signer: Webh
     if (!contact) continue
     const thread = await findOrCreateConversation(config.account_id, config.user_id, contact.contact.id)
     if (!thread) continue
-    const result = await db.rpc('persist_coexistence_text_echo', {
+    const args = {
       p_account_id: config.account_id, p_config_id: config.id,
       p_phone_id: parsed.phoneId, p_waba_id: wabaId,
       p_conversation_id: thread.conversation.id, p_wamid: echo.id,
       p_text: echo.text, p_created_at: echo.timestamp,
-    })
-    if (result.error) console.warn('[webhook] coexistence text echo persistence failed')
+    }
+    const result = echo.kind === 'text'
+      ? await db.rpc('persist_coexistence_text_echo', args)
+      : await db.rpc('persist_coexistence_media_echo', {
+        ...args, p_kind: echo.kind, p_media_id: echo.mediaId, p_mime_type: echo.mimeType,
+      })
+    if (result.error) console.warn('[webhook] coexistence echo persistence failed')
     // No inbound helper, AI, flows, notifications, unread bumps,
     // broadcast reply counters, or external delivery callbacks.
   }

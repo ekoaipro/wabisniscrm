@@ -47,7 +47,7 @@ export async function GET(
       .eq('account_id', accountId)
       .single()
 
-    if (configError || !config) {
+    if (configError || !config || typeof config.phone_number_id !== 'string' || !isMetaMediaId(config.phone_number_id)) {
       return NextResponse.json(
         { error: t('common.whatsappNotConfigured') },
         { status: 400 }
@@ -57,7 +57,7 @@ export async function GET(
     const accessToken = decrypt(config.access_token)
 
     // Get the download URL from Meta
-    const mediaInfo = await getMediaUrl({ mediaId, accessToken })
+    const mediaInfo = await getMediaUrl({ mediaId, accessToken, phoneNumberId: config.phone_number_id })
 
     const { stream, contentType, contentLength } = await openMediaStream({
       downloadUrl: mediaInfo.url,

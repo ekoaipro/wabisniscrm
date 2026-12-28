@@ -1214,6 +1214,8 @@ function validateInteractiveHeaderFooter(
 export interface GetMediaUrlArgs {
   mediaId: string
   accessToken: string
+  /** Optional Meta ownership check; supply for browser media retrieval. */
+  phoneNumberId?: string
 }
 
 /**
@@ -1229,9 +1231,12 @@ export interface GetMediaUrlArgs {
 export async function getMediaUrl(
   args: GetMediaUrlArgs
 ): Promise<{ url: string; mimeType: string; fileSize: number | null }> {
-  const { mediaId, accessToken } = args
+  const { mediaId, accessToken, phoneNumberId } = args
   if (!isMetaMediaId(mediaId)) throw new Error('Invalid Meta media id')
-  const response = await fetch(`${META_API_BASE}/${mediaId}`, {
+  if (phoneNumberId !== undefined && !isMetaMediaId(phoneNumberId)) throw new Error('Invalid Meta phone number id')
+  const url = new URL(`${META_API_BASE}/${mediaId}`)
+  if (phoneNumberId) url.searchParams.set('phone_number_id', phoneNumberId)
+  const response = await fetch(url.toString(), {
     headers: { Authorization: `Bearer ${accessToken}` },
   })
   if (!response.ok) {

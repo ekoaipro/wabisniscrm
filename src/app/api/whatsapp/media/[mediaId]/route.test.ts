@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
   rateLimitOk: true,
   contentLength: 3 as number | null,
   openError: null as Error | null,
+  phoneNumberId: '12345' as string | null,
+  getMediaArgs: null as unknown,
 }))
 
 vi.mock('next/server', () => ({
@@ -33,7 +35,7 @@ vi.mock('@/lib/supabase/server', () => ({
           data: table === 'profiles' && h.accountId ? { account_id: h.accountId } : null,
         }),
         single: async () => ({
-          data: table === 'whatsapp_config' ? { access_token: 'enc-token' } : null,
+          data: table === 'whatsapp_config' ? { access_token: 'enc-token', phone_number_id: h.phoneNumberId } : null,
           error: null,
         }),
       }
@@ -47,8 +49,8 @@ vi.mock('@/lib/flows/admin-client', () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
-          single: async () => ({ data: { access_token: 'enc-token' }, error: null }),
-          maybeSingle: async () => ({ data: { access_token: 'enc-token' }, error: null }),
+          single: async () => ({ data: { access_token: 'enc-token', phone_number_id: h.phoneNumberId }, error: null }),
+          maybeSingle: async () => ({ data: { access_token: 'enc-token', phone_number_id: h.phoneNumberId }, error: null }),
         }),
       }),
     }),
@@ -66,11 +68,10 @@ vi.mock('@/lib/rate-limit', () => ({
 }))
 
 vi.mock('@/lib/whatsapp/meta-api', () => ({
-  getMediaUrl: async () => ({
-    url: 'https://lookaside.example/media',
-    mimeType: h.metaMimeType,
-    fileSize: 3,
-  }),
+  getMediaUrl: async (args: unknown) => {
+    h.getMediaArgs = args
+    return {url: 'https://lookaside.example/media',mimeType: h.metaMimeType,fileSize: 3}
+  },
   openMediaStream: async () => {
     if (h.openError) throw h.openError
     return {
@@ -97,6 +98,8 @@ beforeEach(() => {
   h.rateLimitOk = true
   h.contentLength = 3
   h.openError = null
+  h.phoneNumberId = '12345'
+  h.getMediaArgs = null
 })
 
 describe('GET /api/whatsapp/media/[mediaId]', () => {
@@ -177,5 +180,17 @@ describe('GET /api/whatsapp/media/[mediaId]', () => {
     const res = await call()
     expect(res.status).toBe(500)
     expect(await res.text()).not.toContain('104857600')
+  })
+})
+
+describe('media ownership', () => {
+  it('requests media with the workspace phone ID', async () => {
+    expect((await call('42')).status).toBe(200)
+    expect(h.getMediaArgs).toEqual({mediaId:'42',accessToken:'plain-enc-token',phoneNumberId:'12345'})
+  })
+  it.each([null,'bad/id'])('fails closed for invalid configured phone %s', async phone => {
+    h.phoneNumberId=phone
+    expect((await call()).status).toBe(400)
+    expect(h.getMediaArgs).toBeNull()
   })
 })

@@ -261,3 +261,50 @@ BEGIN
 END $$;
 RESET ROLE;
 ROLLBACK;
+
+-- Mobile media references: synthetic fixture, no live media calls or writes.
+BEGIN;
+DO $$
+DECLARE
+  fn text := 'public.persist_coexistence_media_echo(uuid,uuid,text,text,uuid,text,text,text,text,text,timestamptz)';
+BEGIN
+  IF has_function_privilege('authenticated',fn,'EXECUTE')
+     OR has_function_privilege('anon',fn,'EXECUTE')
+     OR NOT has_function_privilege('service_role',fn,'EXECUTE') THEN
+    RAISE EXCEPTION 'media echo RPC privileges incorrect';
+  END IF;
+END $$;
+INSERT INTO auth.users(id,email) VALUES
+  ('c0000000-0000-4000-8000-000000000093','mobile-media@ci.test');
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  u uuid := 'c0000000-0000-4000-8000-000000000093';
+  a uuid;
+  cfg uuid;
+  ct uuid;
+  conv uuid;
+  t timestamptz := now() - interval '1 minute';
+BEGIN
+  SELECT account_id INTO a FROM public.profiles WHERE user_id=u;
+  INSERT INTO public.whatsapp_config(account_id,user_id,phone_number_id,waba_id,access_token,status)
+  VALUES(a,u,'100093','200093','test-cipher','connected') RETURNING id INTO cfg;
+  INSERT INTO public.contacts(account_id,user_id,phone,name) VALUES(a,u,'15550000093','Test') RETURNING id INTO ct;
+  INSERT INTO public.conversations(account_id,user_id,contact_id,unread_count,status)
+  VALUES(a,u,ct,4,'closed') RETURNING id INTO conv;
+  IF public.persist_coexistence_media_echo(a,cfg,'100093','200093',conv,'wamid.BAD','image',null,'https://example.invalid','image/jpeg',t)
+    OR public.persist_coexistence_media_echo(a,cfg,'100093','wrong',conv,'wamid.BAD','image',null,'42','image/jpeg',t)
+    OR public.persist_coexistence_media_echo(a,cfg,'100093','200093',conv,'wamid.BAD','image',null,'42','application/pdf',t) THEN
+    RAISE EXCEPTION 'invalid media reference accepted';
+  END IF;
+  IF NOT public.persist_coexistence_media_echo(a,cfg,'100093','200093',conv,'wamid.MEDIA','image',null,'42','image/jpeg',t)
+    OR public.persist_coexistence_media_echo(a,cfg,'100093','200093',conv,'wamid.MEDIA','image','Dup','43','image/jpeg',t) THEN
+    RAISE EXCEPTION 'media echo insert/dedup failure';
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.messages WHERE conversation_id=conv AND mobile_echo AND media_url='/api/whatsapp/media/42' AND sender_id IS NULL)
+    OR NOT EXISTS(SELECT 1 FROM public.conversations WHERE id=conv AND last_message_text='[image]' AND unread_count=4 AND status='closed') THEN
+    RAISE EXCEPTION 'media echo reference or summary incorrect';
+  END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

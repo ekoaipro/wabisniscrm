@@ -1446,3 +1446,39 @@ describe('mobile-origin text echo pilot', () => {
     } finally { vi.unstubAllEnvs(); }
   });
 });
+
+describe('Coexistence attachment echoes', () => {
+  async function deliver() {
+    await POST(signedPost(JSON.stringify({entry:[{id:'200',changes:[{field:'smb_message_echoes',value:{
+      messaging_product:'whatsapp',metadata:{phone_number_id:'100',display_phone_number:'15550783881'},
+      message_echoes:[{id:'wamid.PHOTO',from:'15550783881',to:'15551230000',timestamp:'1700000000',type:'image',image:{id:'99',mime_type:'image/jpeg',caption:'Photo'}}],
+    }}]}]})))
+    for (const cb of h.state.afterCallbacks) await cb()
+  }
+  it('requires media opt-in separately from text', async () => {
+    vi.stubEnv('META_COEXISTENCE_ECHO_PHONE_IDS','100')
+    vi.stubEnv('META_COEXISTENCE_MEDIA_PHONE_IDS','')
+    try {
+      await deliver()
+      expect(h.state.rpcCalls).toHaveLength(0)
+      expect(h.state.contactInserts).toHaveLength(0)
+    } finally { vi.unstubAllEnvs() }
+  })
+  it('persists a media reference without downloads, uploads or inbound effects', async () => {
+    vi.stubEnv('META_COEXISTENCE_ECHO_PHONE_IDS','100')
+    vi.stubEnv('META_COEXISTENCE_MEDIA_PHONE_IDS','100')
+    try {
+      await deliver()
+      expect(h.state.rpcCalls).toEqual([{name:'persist_coexistence_media_echo',args:{
+        p_account_id:'acc-1',p_config_id:'cfg-1',p_phone_id:'100',p_waba_id:'200',
+        p_conversation_id:'conv-1',p_wamid:'wamid.PHOTO',p_text:'Photo',p_created_at:new Date(1700000000000).toISOString(),
+        p_kind:'image',p_media_id:'99',p_mime_type:'image/jpeg',
+      }}])
+      expect(h.state.storageUploads).toHaveLength(0)
+      expect(mockGetMediaUrl).not.toHaveBeenCalled()
+      expect(h.runAutomationsForTrigger).not.toHaveBeenCalled()
+      expect(h.dispatchInboundToFlows).not.toHaveBeenCalled()
+      expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
+})

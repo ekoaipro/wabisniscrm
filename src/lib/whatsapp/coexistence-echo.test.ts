@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { echoPhoneEnabled, parseCoexistenceTextEchoes } from './coexistence-echo';
+import { echoPhoneEnabled, parseCoexistenceTextEchoes, parseCoexistenceEchoes } from './coexistence-echo';
 
 const now = 1739322000000;
 const echo = { id:'wamid.TEST1', from:'15550783881', to:'16505551234', timestamp:'1739321024', type:'text', text:{body:'Hello from my phone'} };
@@ -32,5 +32,32 @@ describe('Coexistence mobile text parser', () => {
     expect(echoPhoneEnabled('123','*')).toBe(false);
     expect(echoPhoneEnabled('123','1234')).toBe(false);
     expect(echoPhoneEnabled('123',' 123,456 ')).toBe(true);
+  });
+});
+
+describe('mobile media references', () => {
+  it.each([
+    ['image','image/jpeg'],['video','video/mp4'],['audio','audio/ogg; codecs=opus'],['document','application/pdf'],
+  ])('accepts %s by numeric ID, never a URL', (kind,mime) => {
+    const r=parseCoexistenceEchoes(payload({type:kind,[kind]:{id:'12345678',mime_type:mime,caption:'From mobile',url:'https://evil.invalid/x'}}),now)?.messages[0];
+    expect(r).toMatchObject({kind,mediaId:'12345678',mimeType:mime.split(';')[0],text:'From mobile'});
+    expect(r).not.toHaveProperty('url');
+  });
+  it('uses document filename if caption is absent', () => {
+    expect(parseCoexistenceEchoes(payload({type:'document',document:{id:'42',filename:'invoice.pdf'}}),now)?.messages[0]).toMatchObject({kind:'document',text:'invoice.pdf',mimeType:null});
+  });
+  it.each([
+    {type:'image',image:{url:'https://example.invalid/a'}},
+    {type:'image',image:{id:'123/../me'}},
+    {type:'image',image:{id:'42',mime_type:'application/pdf'}},
+    {type:'video',video:{id:42}},
+    {type:'sticker',sticker:{id:'42'}},
+    {type:'document',document:{id:'42',mime_type:'image/png'}},
+    {type:'audio',audio:{id:'42',mime_type:'audio/ogg\nX-Evil: 1'}},
+  ])('rejects unsupported or invalid references %j', patch => {
+    expect(parseCoexistenceEchoes(payload(patch),now)?.messages).toEqual([]);
+  });
+  it('does not admit media into the legacy text parser', () => {
+    expect(parseCoexistenceTextEchoes(payload({type:'image',image:{id:'42'}}),now)?.messages).toEqual([]);
   });
 });

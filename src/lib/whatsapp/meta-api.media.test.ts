@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sendMediaMessage } from "./meta-api";
+import { sendMediaMessage, getMediaUrl } from "./meta-api";
 
 // Capture the JSON body each helper POSTs to Meta so we can assert the
 // exact payload shape per media kind without hitting the network.
@@ -76,5 +76,21 @@ describe("sendMediaMessage — payload shape", () => {
     await expect(
       sendMediaMessage({ ...BASE, link: "", kind: "image" }),
     ).rejects.toThrow(/requires a link/);
+  });
+});
+
+describe("getMediaUrl phone ownership", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("adds the optional phone_number_id ownership parameter", async () => {
+    const fetcher = vi.fn(async (_url: string) => ({ok:true,json:async()=>({url:'https://lookaside.fbsbx.com/a',mime_type:'image/jpeg',file_size:3})} as Response));
+    vi.stubGlobal("fetch",fetcher);
+    await getMediaUrl({mediaId:'42',accessToken:'token',phoneNumberId:'12345'});
+    expect(new URL(fetcher.mock.calls[0][0]).searchParams.get('phone_number_id')).toBe('12345');
+  });
+  it("rejects invalid phone IDs before network access", async () => {
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch",fetcher);
+    await expect(getMediaUrl({mediaId:'42',accessToken:'token',phoneNumberId:'abc/../me'})).rejects.toThrow('Invalid Meta phone number id');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
