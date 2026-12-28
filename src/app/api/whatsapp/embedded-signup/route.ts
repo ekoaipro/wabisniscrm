@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { requireRole, UnauthorizedError, ForbiddenError, toErrorResponse } from '@/lib/auth/account'
-import { verifyPhoneNumber, listWabaPhoneNumbers, phoneNumberBelongsToWaba, subscribeWabaToApp, registerPhoneNumber } from '@/lib/whatsapp/meta-api'
+import { verifyPhoneNumber, listWabaPhoneNumbers, subscribeWabaToApp, registerPhoneNumber } from '@/lib/whatsapp/meta-api'
+import { phoneNumberBelongsToWaba } from '@/lib/whatsapp/waba-pairing'
 import { encrypt } from '@/lib/whatsapp/encryption'
-import { metaApiBase } from '@/lib/whatsapp/meta-version'
+import { metaApiBase, metaApiVersion } from '@/lib/whatsapp/meta-version'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 
 let admin: ReturnType<typeof createAdminClient> | null = null
@@ -21,7 +22,7 @@ export async function GET() {
   if (!appId || !configId) {
     return NextResponse.json({ configured: false }, { status: 200 })
   }
-  return NextResponse.json({ configured: true, appId, configId })
+  return NextResponse.json({ configured: true, appId, configId, graphVersion: metaApiVersion() })
 }
 
 export async function POST(request: Request) {
