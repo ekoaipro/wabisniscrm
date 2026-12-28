@@ -308,3 +308,53 @@ BEGIN
 END $$;
 RESET ROLE;
 ROLLBACK;
+
+-- Staged history/contact import: no existing CRM rows touched; rollback.
+BEGIN;
+DO $$
+DECLARE
+  fn text := 'public.stage_coexistence_import_batch(uuid,uuid,text,text,uuid,text,integer,boolean,jsonb)';
+BEGIN
+  IF has_function_privilege('authenticated',fn,'EXECUTE') OR has_function_privilege('anon',fn,'EXECUTE')
+     OR NOT has_function_privilege('service_role',fn,'EXECUTE')
+     OR has_table_privilege('authenticated','public.coexistence_import_items','SELECT')
+     OR has_table_privilege('anon','public.coexistence_import_sessions','SELECT') THEN
+    RAISE EXCEPTION 'import staging grants incorrect';
+  END IF;
+END $$;
+INSERT INTO auth.users(id,email) VALUES ('c0000000-0000-4000-8000-000000000094','coex-import@ci.test');
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  u uuid := 'c0000000-0000-4000-8000-000000000094';
+  a uuid;
+  cfg uuid;
+  sess uuid;
+  items jsonb := jsonb_build_array(jsonb_build_object('item_key',repeat('a',64),'encrypted_payload','fake-cipher','source_at',now()));
+BEGIN
+  SELECT account_id INTO a FROM public.profiles WHERE user_id=u;
+  INSERT INTO public.whatsapp_config(account_id,user_id,phone_number_id,waba_id,access_token,status)
+  VALUES(a,u,'100094','200094','test-cipher','connected') RETURNING id INTO cfg;
+  INSERT INTO public.coexistence_import_sessions(account_id,config_id,phone_number_id,waba_id,requested_by,allow_history)
+  VALUES(a,cfg,'100094','200094',u,true) RETURNING id INTO sess;
+  IF public.stage_coexistence_import_batch(a,cfg,'100094','wrong',sess,'history',42,false,items)
+    OR public.stage_coexistence_import_batch(a,cfg,'100094','200094',sess,'contact',null,false,items) THEN
+    RAISE EXCEPTION 'staging accepted wrong WABA or unapproved category';
+  END IF;
+  IF NOT public.stage_coexistence_import_batch(a,cfg,'100094','200094',sess,'history',42,false,items)
+    OR NOT public.stage_coexistence_import_batch(a,cfg,'100094','200094',sess,'history',10,false,items) THEN
+    RAISE EXCEPTION 'staging/replay failed';
+  END IF;
+  IF (SELECT count(*) FROM public.coexistence_import_items WHERE session_id=sess)<>1
+    OR NOT EXISTS(SELECT 1 FROM public.coexistence_import_sessions WHERE id=sess AND reported_progress=42)
+    OR EXISTS(SELECT 1 FROM public.contacts WHERE account_id=a)
+    OR EXISTS(SELECT 1 FROM public.conversations WHERE account_id=a) THEN
+    RAISE EXCEPTION 'duplicate, progress regression, or live CRM mutation';
+  END IF;
+  IF NOT public.stage_coexistence_import_batch(a,cfg,'100094','200094',sess,'history',null,true,'[]'::jsonb)
+    OR public.stage_coexistence_import_batch(a,cfg,'100094','200094',sess,'history',99,false,items) THEN
+    RAISE EXCEPTION 'declined consent did not stop staging';
+  END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

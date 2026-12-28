@@ -1,4 +1,6 @@
 import { NextResponse, after } from 'next/server'
+import { createHash } from 'node:crypto'
+import { parseCoexistenceImport, candidateIdentity } from '@/lib/whatsapp/coexistence-import'
 import { createClient } from '@supabase/supabase-js'
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption'
 import { markRegisteredFromInbound } from '@/lib/whatsapp/registration-from-inbound'
@@ -359,7 +361,11 @@ async function processWebhook(
         await processCoexistenceEcho(change.value, entry.id, signer)
         continue
       }
-      // History/state/other echo events must never trigger live automation.
+      if (change.field === 'history' || change.field === 'smb_app_state_sync') {
+        await processCoexistenceImport(change.field, change.value, entry.id, signer)
+        continue
+      }
+      // Other echo events must never trigger live automation.
       if (change.field !== 'messages') continue
       const value = change.value
 
@@ -445,6 +451,52 @@ async function processWebhook(
         )
       }
     }
+  }
+}
+
+async function processCoexistenceImport(field: string, raw: unknown, wabaId: string, signer: WebhookSigner) {
+  const parsed = parseCoexistenceImport(field, raw)
+  if (!parsed || (!parsed.candidates.length && parsed.progress === null && !parsed.denied) ||
+      !/^\d{1,32}$/.test(wabaId) || !echoPhoneEnabled(parsed.phoneId, process.env.META_COEXISTENCE_IMPORT_PHONE_IDS)) return
+
+  const db = supabaseAdmin()
+  const { data: configs, error } = await db.from('whatsapp_config')
+    .select('*').eq('phone_number_id', parsed.phoneId)
+  if (error || configs?.length !== 1) return
+  const config = configs[0]
+  if (config.waba_id !== wabaId || config.status !== 'connected' ||
+      !(await isSignedByAccountApp(db, config, signer))) return
+  const session = await db.from('coexistence_import_sessions')
+    .select('id,allow_history,allow_contacts')
+    .eq('account_id',config.account_id).eq('config_id',config.id)
+    .eq('phone_number_id',parsed.phoneId).eq('waba_id',wabaId).eq('state','open')
+    .gt('expires_at',new Date().toISOString()).maybeSingle()
+  if (session.error || !session.data ||
+      (parsed.kind==='history' ? !session.data.allow_history : !session.data.allow_contacts)) return
+
+  // Only encrypted, parsed candidate records enter the separate staging DB.
+  // No calls to findOrCreateContact/processMessage, no live CRM mutation.
+  try {
+    const batchSize = 100
+    for (let offset = 0; offset < Math.max(1,parsed.candidates.length); offset += batchSize) {
+      const items = parsed.candidates.slice(offset,offset+batchSize).map(candidate=>({
+        item_key:createHash('sha256').update(candidateIdentity(candidate)).digest('hex'),
+        encrypted_payload:encrypt(JSON.stringify(candidate)),
+        source_at:candidate.timestamp,
+      }))
+      const result=await db.rpc('stage_coexistence_import_batch',{
+        p_account_id:config.account_id,p_config_id:config.id,p_phone_id:parsed.phoneId,p_waba_id:wabaId,
+        p_session_id:session.data.id,p_kind:parsed.kind,p_denied:parsed.denied,
+        // Record progress only after the final batch, not before its writes.
+        p_progress:offset+batchSize>=parsed.candidates.length?parsed.progress:null,p_items:items,
+      })
+      if (result.error || result.data !== true) {
+        if (result.error) console.warn('[webhook] coexistence staging failed')
+        break
+      }
+    }
+  } catch {
+    console.warn('[webhook] coexistence candidate encryption failed')
   }
 }
 
