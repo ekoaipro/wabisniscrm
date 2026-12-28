@@ -23,13 +23,14 @@ declare global {
 
 type SignupSession = { wabaId: string; phoneNumberId: string };
 
-const GRAPH_VERSION = 'v25.0';
+
 
 export function WhatsAppEmbeddedSignup() {
   const [sdkReady, setSdkReady] = useState(false);
   const [appId, setAppId] = useState('');
   const [configId, setConfigId] = useState('');
   const [configLoaded, setConfigLoaded] = useState(false);
+  const [graphVersion, setGraphVersion] = useState('v21.0');
   const [connecting, setConnecting] = useState(false);
   const [pin, setPin] = useState('');
   const sessionRef = useRef<SignupSession | null>(null);
@@ -70,7 +71,7 @@ export function WhatsAppEmbeddedSignup() {
     let active = true;
     fetch('/api/whatsapp/embedded-signup', { cache: 'no-store' }).then((response) => response.json()).then((data) => {
       if (!active) return;
-      if (data.configured && data.appId && data.configId) { setAppId(data.appId); setConfigId(data.configId); }
+      if (data.configured && data.appId && data.configId) { setAppId(data.appId); setConfigId(data.configId); setGraphVersion(data.graphVersion || 'v21.0'); }
       setConfigLoaded(true);
     }).catch(() => { if (active) setConfigLoaded(true); });
     return () => { active = false; };
@@ -98,7 +99,7 @@ export function WhatsAppEmbeddedSignup() {
     window.addEventListener('message', onMessage);
 
     if (window.FB) {
-      window.FB.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
+      window.FB.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: graphVersion });
       setSdkReady(true);
     } else {
       window.fbAsyncInit = () => {
