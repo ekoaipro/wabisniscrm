@@ -26,6 +26,8 @@ export function EmbeddedSignupSdk({ config }: { config: Config }) {
   const [draftId, setDraftId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [confirm, setConfirm] = useState(false);
+  const [verifyToken, setVerifyToken] = useState('');
   const [candidate, setCandidate] = useState<Candidate | null>(null);
   const pending = useRef<{ id: string; mode: SignupMode; code?: string; finish?: SignupFinish; submitted: boolean } | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -114,10 +116,20 @@ export function EmbeddedSignupSdk({ config }: { config: Config }) {
       setBusy(false); setDraftId(null); setMessage('Unable to open Meta signup.');
     }
   }
+  async function activate() {
+    if (!candidate || !confirm || !verifyToken) return;
+    setBusy(true);
+    try {
+      await session({action:'activate',draftId:candidate.draftId,confirm,verifyToken});
+      setCandidate(null); setConfirm(false); setVerifyToken('');
+      setMessage('Connection saved. Refresh Settings and test a real incoming and outgoing message. No historical chats were imported.');
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Activation failed.'); }
+    finally { setBusy(false); }
+  }
   async function discard() {
     if (!candidate) return;
     setBusy(true);
-    try { await session({action:'discard',draftId:candidate.draftId}); setCandidate(null); setMessage('Verified draft discarded.'); }
+    try { await session({action:'discard',draftId:candidate.draftId}); setCandidate(null); setConfirm(false); setVerifyToken(''); setMessage('Verified draft discarded.'); }
     catch (e) { setMessage(e instanceof Error ? e.message : 'Unable to discard draft.'); }
     finally { setBusy(false); }
   }
@@ -141,7 +153,15 @@ export function EmbeddedSignupSdk({ config }: { config: Config }) {
         <p>Phone: {candidate.displayPhone ?? candidate.phoneId}</p>
         <p>WABA: {candidate.wabaId}</p>
         <p>Meta status: {candidate.phoneStatus ?? 'Unknown'}</p>
-        <p>Administrator confirmation and connection switching are not enabled in this phase. No data or active credentials have been changed. Draft expires after 30 minutes.</p>
+        <p>Activation is available only for a workspace without a saved WhatsApp configuration. Existing credentials cannot be replaced. Meta must confirm that the phone is connected and the app subscribed. Draft expires after 30 minutes.</p>
+        <label className="block">Meta webhook verify token
+          <input type="password" autoComplete="off" maxLength={256} className="mt-1 block w-full rounded border bg-background p-2" value={verifyToken} disabled={busy} onChange={(e) => setVerifyToken(e.target.value)} />
+        </label>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={confirm} disabled={busy} onChange={(e) => setConfirm(e.target.checked)} />
+          I confirm this is the intended first connection. Do not replace existing configuration, change the mobile account, or import chat history.
+        </label>
+        <button type="button" className="rounded bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || !confirm || !verifyToken.trim()} onClick={() => void activate()}>Verify and activate first connection</button>
         <button type="button" className="rounded border px-3 py-2" disabled={busy} onClick={() => void discard()}>Discard draft</button>
       </div>}
     </div>

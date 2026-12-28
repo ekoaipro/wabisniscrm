@@ -123,3 +123,82 @@ END;
 $$;
 
 ROLLBACK;
+
+-- Phase 3 first-connection activation: isolated synthetic data, rolled back.
+BEGIN;
+DO $$
+DECLARE
+  fn text := 'public.activate_whatsapp_signup_draft(uuid,uuid,uuid,text,text)';
+BEGIN
+  IF has_function_privilege('authenticated', fn, 'EXECUTE')
+     OR has_function_privilege('anon', fn, 'EXECUTE')
+     OR NOT has_function_privilege('service_role', fn, 'EXECUTE') THEN
+    RAISE EXCEPTION 'signup activation RPC grants are incorrect';
+  END IF;
+  IF has_table_privilege('authenticated','public.whatsapp_signup_drafts','SELECT')
+     OR has_table_privilege('anon','public.whatsapp_signup_drafts','SELECT') THEN
+    RAISE EXCEPTION 'signup drafts exposed to browser roles';
+  END IF;
+END $$;
+
+INSERT INTO auth.users (id,email) VALUES
+  ('c0000000-0000-4000-8000-000000000081','signup-first@ci.test'),
+  ('c0000000-0000-4000-8000-000000000082','signup-other@ci.test');
+
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  u uuid := 'c0000000-0000-4000-8000-000000000081';
+  u2 uuid := 'c0000000-0000-4000-8000-000000000082';
+  a uuid;
+  a2 uuid;
+  d uuid;
+  d2 uuid;
+  d3 uuid;
+  cfg uuid;
+BEGIN
+  SELECT account_id INTO a FROM public.profiles WHERE user_id=u;
+  SELECT account_id INTO a2 FROM public.profiles WHERE user_id=u2;
+  INSERT INTO public.whatsapp_signup_drafts(account_id,user_id,state,mode,phone_number_id,waba_id,encrypted_access_token,expires_at)
+  VALUES(a,u,'verified','coexistence','100000000000081','200000000000081','test-cipher',now()+interval '30 minutes') RETURNING id INTO d;
+
+  BEGIN
+    PERFORM public.activate_whatsapp_signup_draft(d,a,u2,'test-cipher','verify-cipher');
+    RAISE EXCEPTION 'cross-account activation allowed';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+
+  BEGIN
+    PERFORM public.activate_whatsapp_signup_draft(d,a,u,'wrong-cipher','verify-cipher');
+    RAISE EXCEPTION 'changed token was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+
+  cfg := public.activate_whatsapp_signup_draft(d,a,u,'test-cipher','verify-cipher');
+  IF NOT EXISTS (SELECT 1 FROM public.whatsapp_config WHERE id=cfg AND account_id=a AND access_token='test-cipher' AND registered_at IS NULL)
+     OR NOT EXISTS (SELECT 1 FROM public.whatsapp_signup_drafts WHERE id=d AND state='consumed' AND encrypted_access_token IS NULL) THEN
+    RAISE EXCEPTION 'activation did not atomically insert and consume';
+  END IF;
+
+  BEGIN
+    PERFORM public.activate_whatsapp_signup_draft(d,a,u,'test-cipher','verify-cipher');
+    RAISE EXCEPTION 'draft replay allowed';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+
+  INSERT INTO public.whatsapp_signup_drafts(account_id,user_id,state,mode,phone_number_id,waba_id,encrypted_access_token,expires_at)
+  VALUES(a,u,'verified','cloud','100000000000082','200000000000082','replacement',now()+interval '30 minutes') RETURNING id INTO d2;
+  BEGIN
+    PERFORM public.activate_whatsapp_signup_draft(d2,a,u,'replacement','verify-cipher');
+    RAISE EXCEPTION 'existing account configuration overwritten';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+
+  INSERT INTO public.whatsapp_signup_drafts(account_id,user_id,state,mode,phone_number_id,waba_id,encrypted_access_token,expires_at)
+  VALUES(a2,u2,'verified','cloud','100000000000083','200000000000081','other',now()+interval '30 minutes') RETURNING id INTO d3;
+  BEGIN
+    PERFORM public.activate_whatsapp_signup_draft(d3,a2,u2,'other','verify-cipher');
+    RAISE EXCEPTION 'shared WABA activation allowed';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  IF NOT EXISTS (SELECT 1 FROM public.whatsapp_config WHERE id=cfg AND access_token='test-cipher') THEN
+    RAISE EXCEPTION 'original configuration changed';
+  END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

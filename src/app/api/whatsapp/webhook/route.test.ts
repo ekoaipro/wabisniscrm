@@ -1382,3 +1382,21 @@ describe('inbound webhook: first_inbound_message fires once', () => {
     expect(h.state.firstInboundClaims).toBe(0)
   })
 })
+
+describe('Coexistence events are isolated from live inbound automations', () => {
+  it.each(['history','smb_message_echoes','smb_app_state_sync','message_echoes'])('ignores %s until dedicated sync is available', async (field) => {
+    const body = { entry: [{ changes: [{ field, value: {
+      metadata: { phone_number_id: 'pn-1' },
+      contacts: [{ wa_id: '15551230000', profile: { name:'Ada' } }],
+      messages: [{ id:'wamid.echo', from:'15551230000', timestamp:'1700000000', type:'text', text:{body:'hello'} }],
+      statuses: [{ id:'wamid.echo', status:'read', timestamp:'1700000000', recipient_id:'15551230000' }],
+    } }] }] };
+    await POST(signedPost(JSON.stringify(body)));
+    for (const cb of h.state.afterCallbacks) await cb();
+    expect(h.state.whatsappConfigLookups).toHaveLength(0);
+    expect(h.state.upsertCalls).toHaveLength(0);
+    expect(h.dispatchInboundToFlows).not.toHaveBeenCalled();
+    expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
+    expect(h.applyMessageStatus).not.toHaveBeenCalled();
+  });
+});

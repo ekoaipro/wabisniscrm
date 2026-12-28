@@ -50,7 +50,7 @@ export function EmbeddedSignupCard({ enabled }: { enabled: boolean }) {
           </p>
         )}
         {sdk && <EmbeddedSignupSdk config={sdk} />}
-        <p className="text-muted-foreground">After Meta completes onboarding, have the administrator verify the approved phone, WABA and token using the manual configuration below. The hosted flow does not exchange tokens here; the separate v4 setup above can verify a draft server-side. This release does not automatically import historical chats or link the new number to this workspace. Existing data and credentials remain unchanged until you explicitly save a configuration.</p>
+        <p className="text-muted-foreground">After Meta completes onboarding, have the administrator verify the approved phone, WABA and token using the manual configuration below. The hosted flow does not exchange tokens here; the separate v4 setup above can verify a draft server-side. The verified v4 draft can activate only a first connection after explicit confirmation. Existing configurations are preserved; historical chats are not imported.</p>
         <a className="underline" href="/privacy-policy">Privacy Policy</a>
         {' · '}
         <a className="underline" href="/data-deletion">Data deletion instructions</a>

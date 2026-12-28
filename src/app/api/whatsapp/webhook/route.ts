@@ -353,6 +353,9 @@ async function processWebhook(
         continue
       }
 
+      // Coexistence history/state/echo events are NOT live inbound messages.
+      // Until dedicated handlers exist, never pass them to automations/AI.
+      if (change.field !== 'messages') continue
       const value = change.value
 
       // Handle status updates

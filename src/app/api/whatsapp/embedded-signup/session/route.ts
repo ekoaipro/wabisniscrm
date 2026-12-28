@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
-import { encrypt } from '@/lib/whatsapp/encryption';
-import { signupSettings, exchangeAndVerifySignup } from '@/lib/whatsapp/signup-server';
+import { decrypt, encrypt } from '@/lib/whatsapp/encryption';
+import { signupSettings, exchangeAndVerifySignup, verifyActivation } from '@/lib/whatsapp/signup-server';
 import { isNumericMetaId } from '@/lib/whatsapp/waba-pairing';
 
 const error = (message: string, status: number) => NextResponse.json({ error: message }, { status });
@@ -34,6 +34,39 @@ export async function POST(request: Request) {
       if (typeof body.draftId !== 'string' || !uuid.test(body.draftId)) return error('Invalid draft.', 400);
       const discarded = await db.from('whatsapp_signup_drafts').delete().eq('id',body.draftId).eq('account_id',accountId).eq('user_id',userId).in('state',['started','verified','failed']);
       return discarded.error ? error('Could not discard draft.', 500) : NextResponse.json({ success:true });
+    }
+    if (body.action === 'activate') {
+      if (typeof body.draftId !== 'string' || !uuid.test(body.draftId) || body.confirm !== true ||
+          typeof body.verifyToken !== 'string' || !body.verifyToken.trim() || body.verifyToken.length > 256)
+        return error('Explicit confirmation and your Meta webhook verify token are required.', 400);
+      const existing = await db.from('whatsapp_config').select('id').eq('account_id', accountId).maybeSingle();
+      if (existing.error) return error('Could not check existing configuration.', 503);
+      if (existing.data) return error('This workspace already has a WhatsApp configuration. It was preserved. Use a separate empty workspace.', 409);
+      const draft = await db.from('whatsapp_signup_drafts').select('phone_number_id,waba_id,encrypted_access_token')
+        .eq('id',body.draftId).eq('account_id',accountId).eq('user_id',userId).eq('state','verified').gt('expires_at',now).maybeSingle();
+      if (draft.error || !draft.data) return error('Verified draft not found or expired.', 409);
+      const { phone_number_id: phoneId, waba_id: wabaId, encrypted_access_token: ciphertext } = draft.data;
+      if (!isNumericMetaId(phoneId) || !isNumericMetaId(wabaId) || typeof ciphertext !== 'string') return error('Invalid verified draft.', 409);
+      let blocked: string | null;
+      let verifyCiphertext: string;
+      try {
+        blocked = await verifyActivation(settings, decrypt(ciphertext), wabaId, phoneId);
+        verifyCiphertext = encrypt(body.verifyToken);
+      } catch {
+        return error('Unable to re-verify the Meta assets. No configuration was changed.', 422);
+      }
+      if (blocked) return error(blocked, 422);
+      const activated = await db.rpc('activate_whatsapp_signup_draft', {
+        p_draft_id: body.draftId, p_account_id: accountId, p_user_id: userId,
+        p_expected_token: ciphertext, p_verify_token: verifyCiphertext,
+      });
+      if (activated.error) {
+        if (activated.error.code === '23505') return error('A WhatsApp configuration already exists for this workspace, number or WABA. It was preserved.', 409);
+        if (activated.error.code === '42501') return error('Administrator access is required.', 403);
+        if (activated.error.code === '22023') return error('Verified draft expired or changed.', 409);
+        return error('Could not activate. Check onboarding migration and refresh Settings before retrying.', 503);
+      }
+      return NextResponse.json({ active:true, phoneId, wabaId, inboundVerified:false });
     }
     if (body.action !== 'finish' || typeof body.draftId !== 'string' || !uuid.test(body.draftId) ||
         typeof body.code !== 'string' || !body.code || body.code.length > 4096 ||
