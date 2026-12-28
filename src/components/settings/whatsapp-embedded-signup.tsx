@@ -103,7 +103,7 @@ export function WhatsAppEmbeddedSignup() {
       setSdkReady(true);
     } else {
       window.fbAsyncInit = () => {
-        window.FB?.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
+        window.FB?.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: graphVersion });
         setSdkReady(true);
       };
       if (!document.getElementById('facebook-jssdk')) {
@@ -118,7 +118,7 @@ export function WhatsAppEmbeddedSignup() {
       }
     }
     return () => window.removeEventListener('message', onMessage);
-  }, [finishSignup]);
+  }, [appId, configId, finishSignup, graphVersion]);
 
   function launchSignup() {
     if (!window.FB || !sdkReady || !configId) {
@@ -156,7 +156,7 @@ export function WhatsAppEmbeddedSignup() {
           <CardDescription>Embedded Signup belum dikonfigurasi pada environment browser.</CardDescription>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          Tambahkan NEXT_PUBLIC_META_appId dan NEXT_PUBLIC_META_EMBEDDED_SIGNUP_configId di Vercel, lalu redeploy.
+          Pastikan META_APP_ID dan META_EMBEDDED_SIGNUP_CONFIG_ID tersedia di Vercel, lalu redeploy.
         </CardContent>
       </Card>
     );
