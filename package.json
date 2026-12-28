@@ -1,17 +1,17 @@
 {
-  "name": "wacrm",
+  "name": "wabisniscrm",
   "version": "0.8.0",
   "private": true,
-  "description": "Self-hostable CRM template for WhatsApp built on Next.js and Supabase — shared inbox, contacts, sales pipelines, broadcasts, and no-code automations.",
+  "description": "WABisnisCRM — WhatsApp CRM for managing contacts, conversations, teams, broadcasts, and business workflows.",
   "license": "MIT",
-  "author": "Arnas Donauskas",
-  "homepage": "https://github.com/ArnasDon/wacrm",
+  "author": "PT. Citra Eka Media",
+  "homepage": "https://wabisniscrm.vercel.app",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ArnasDon/wacrm.git"
+    "url": "git+https://github.com/ekoaipro/wabisniscrm.git"
   },
   "bugs": {
-    "url": "https://github.com/ArnasDon/wacrm/issues"
+    "url": "https://github.com/ekoaipro/wabisniscrm/issues"
   },
   "keywords": [
     "crm",
