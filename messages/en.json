@@ -2506,7 +2506,7 @@
     "lastMessage": " Last customer message: “{message}”"
   },
   "Metadata": {
-    "description": "Self-hostable CRM template for WhatsApp."
+    "description": "WABisnisCRM — WhatsApp CRM for managing contacts, conversations, teams, and business workflows."
   },
   "Currency": {
     "USD": "US Dollar",
