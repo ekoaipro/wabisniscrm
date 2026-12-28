@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { Card, CardHeader, CardContent, CardTitle, CardDescription } from '@/components/ui/card';
+import { EmbeddedSignupSdk } from './embedded-signup-sdk';
 import { hostedSignupUrl } from '@/lib/whatsapp/hosted-signup';
 
 export function EmbeddedSignupCard({ enabled }: { enabled: boolean }) {
+  const [sdk, setSdk] = useState<{ appId: string; configId: string; version: string } | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -13,7 +15,10 @@ export function EmbeddedSignupCard({ enabled }: { enabled: boolean }) {
     fetch('/api/whatsapp/embedded-signup', { signal: controller.signal, cache: 'no-store' })
       .then(async (response) => response.ok ? response.json() : null)
       .then((payload) => {
-        if (!controller.signal.aborted) setUrl(hostedSignupUrl(payload?.url));
+        if (!controller.signal.aborted) {
+          setUrl(hostedSignupUrl(payload?.url));
+          setSdk(payload?.sdk ?? null);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setUrl(null);
@@ -44,7 +49,8 @@ export function EmbeddedSignupCard({ enabled }: { enabled: boolean }) {
             Hosted signup is not configured. Complete Meta App Review and set META_HOSTED_SIGNUP_URL to the official link from your Meta app dashboard.
           </p>
         )}
-        <p className="text-muted-foreground">After Meta completes onboarding, have the administrator verify the approved phone, WABA and token using the manual configuration below. This release does not automatically import historical chats, exchange signup tokens or link the new number to this workspace. Existing data and credentials remain unchanged until you explicitly save a configuration.</p>
+        {sdk && <EmbeddedSignupSdk config={sdk} />}
+        <p className="text-muted-foreground">After Meta completes onboarding, have the administrator verify the approved phone, WABA and token using the manual configuration below. The hosted flow does not exchange tokens here; the separate v4 setup above can verify a draft server-side. This release does not automatically import historical chats or link the new number to this workspace. Existing data and credentials remain unchanged until you explicitly save a configuration.</p>
         <a className="underline" href="/privacy-policy">Privacy Policy</a>
         {' · '}
         <a className="underline" href="/data-deletion">Data deletion instructions</a>
