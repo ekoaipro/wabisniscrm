@@ -31,6 +31,7 @@ import {
   AccordionContent,
 } from '@/components/ui/accordion';
 import type { WhatsAppConfig as WhatsAppConfigType } from '@/types';
+import { WhatsAppEmbeddedSignup } from './whatsapp-embedded-signup';
 
 const MASKED_TOKEN = '••••••••••••••••';
 const CONFIG_COLUMNS =
@@ -742,6 +743,8 @@ export function WhatsAppConfig() {
             )}
           </Alert>
         )}
+
+        <WhatsAppEmbeddedSignup />
 
         {/* API Credentials */}
         <Card>
