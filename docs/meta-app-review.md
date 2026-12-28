@@ -1,0 +1,24 @@
+# WABisnisCRM — Meta App Review readiness (development branch)
+
+## Audit (base d5b642f01c03696e4fa9b886e89721cfa82b1ba5)
+- Existing WhatsApp API saves manually supplied WABA/phone IDs, encrypted token and verify token. An admin role is required. The schema enforces one configuration per account and unique phone numbers. Do not silently replace the test configuration.
+- Incoming webhook verifies the app signature and routes by phone-number ID; the current handler handles messages and template events, not Coexistence historical imports or all SMB echo/state events.
+- Existing template management and send API support the required review demonstration. The current test number returned PENDING despite VERIFIED, and Meta declined send with 133010; no successful real send has been established.
+- No previous legal pages or Embedded Signup flow found in the source tree.
+- No database schema change is included in this phase.
+
+## Added in this phase
+- Public /privacy-policy, /terms-of-service, /data-deletion pages. Review the actual operator identity, contact email, retention, subprocessors and applicable obligations before deployment. Set PRIVACY_CONTACT_EMAIL to a monitored, approved public mailbox. The last page is the instructions URL, not a signed_request callback.
+- Admin-only launcher for an operator-configured Meta-hosted link. It opens Meta directly and never changes the stored WhatsApp configuration. The launcher is unavailable until META_HOSTED_SIGNUP_URL is set. Only official HTTPS Meta hosts are allowed; don't accept an arbitrary user URL.
+- Coexistence guidance in Settings > WhatsApp. Select coexistence only if Meta offers the option; never delete the mobile account.
+
+## Remaining work before a real onboarding
+1. Complete App Review for whatsapp_business_messaging and whatsapp_business_management, and any other permissions actually requested by the Meta login configuration. Use a registered test/production sender and record real outbound delivery and template creation; do not fabricate proof.
+2. Set app icon, category, Privacy Policy URL and Data Deletion Instructions URL after the legal content is approved and deployed. Confirm the appropriate business contact. Deploy pages only after review.
+3. Obtain the official Meta-hosted configuration URL and confirm it offers Coexistence for the active WhatsApp Business app in the supported region. Hosted signup requires an approved partner/provider and is not guaranteed to offer every signup variation.
+4. A complete automatic integration still requires authenticated onboarding sessions, signed account_update/PARTNER_ADDED handling, server-side asset/token retrieval, cryptographic verification of account/phone/app ownership, idempotent pending connections, explicit administrator confirmation, and account-scoped storage. Do not infer tenant ownership from a WABA ID or webhook alone. Never expose tokens in browser responses or logs.
+5. User-facing coexistence sync requires implementing and testing smb_message_echoes, smb_app_state_sync and history payloads (tenant routing, deduplication, consent, media handling), then verifying both mobile and CRM send/receive. Historical synchronization is not implemented by this release.
+6. The existing manual setup can connect a properly authorized and registered phone with credentials provisioned by Meta. Do not save over the test number without explicit confirmation; do not call register on a coexistence phone unless the documented flow requires it. Existing configuration is not modified by the launcher.
+7. Confirm public URLs, role restrictions, invalid-host cases, manual connection behavior and regression tests in a non-production environment before merge.
+
+No production redeploy, database data deletion, automatic credential changes, or partner application submission is performed by this branch.
