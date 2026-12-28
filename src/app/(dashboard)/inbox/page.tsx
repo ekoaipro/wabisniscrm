@@ -2,6 +2,7 @@
 
 import { Suspense, useState, useCallback, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -56,6 +57,7 @@ function InboxPageInner() {
    */
   const deepLinkConvId = searchParams.get("c");
 
+  const [archiveAdmin, setArchiveAdmin] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] =
     useState<Conversation | null>(null);
@@ -221,9 +223,10 @@ function InboxPageInner() {
       // Resolve account_id via the profile and query by that.
       const { data: profile } = await supabase
         .from("profiles")
-        .select("account_id")
+        .select("account_id, account_role")
         .eq("user_id", user.id)
         .maybeSingle();
+      setArchiveAdmin(profile?.account_role === "owner" || profile?.account_role === "admin");
       const accountId = profile?.account_id as string | undefined;
       if (!accountId) {
         setWhatsappConnected(false);
@@ -632,6 +635,7 @@ function InboxPageInner() {
         </div>
       )}
 
+      {archiveAdmin && <div className="shrink-0 border-b px-4 py-2 text-sm"><Link href="/inbox/history" className="underline">WhatsApp history archive</Link></div>}
       <div className="flex flex-1 overflow-hidden">
         {/* Left panel: Conversation list.
             Hidden on mobile when a conversation is selected so the

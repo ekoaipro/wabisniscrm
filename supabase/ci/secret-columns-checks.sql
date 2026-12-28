@@ -358,3 +358,57 @@ BEGIN
 END $$;
 RESET ROLE;
 ROLLBACK;
+
+-- Review uses a separate archive and insert-only contact reconciliation.
+BEGIN;
+DO $$
+DECLARE fn text:='public.review_coexistence_import_item(uuid,uuid,uuid,text,text,text,text,text,text,text[])';
+BEGIN
+  IF has_function_privilege('authenticated',fn,'EXECUTE') OR has_function_privilege('anon',fn,'EXECUTE')
+    OR NOT has_function_privilege('service_role',fn,'EXECUTE')
+    OR has_table_privilege('authenticated','public.coexistence_history_archive','SELECT')
+    OR has_table_privilege('anon','public.coexistence_history_archive','SELECT') THEN
+    RAISE EXCEPTION 'review grants incorrect';
+  END IF;
+END $$;
+INSERT INTO auth.users(id,email) VALUES
+ ('c0000000-0000-4000-8000-000000000095','coex-review@ci.test'),
+ ('c0000000-0000-4000-8000-000000000096','coex-review-other@ci.test');
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+ u uuid:='c0000000-0000-4000-8000-000000000095';
+ other_user uuid:='c0000000-0000-4000-8000-000000000096';
+ a uuid; cfg uuid; sess uuid; ct uuid; conv uuid;
+BEGIN
+ SELECT account_id INTO a FROM public.profiles WHERE user_id=u;
+ INSERT INTO public.whatsapp_config(account_id,user_id,phone_number_id,waba_id,access_token,status)
+ VALUES(a,u,'100095','200095','fake','connected') RETURNING id INTO cfg;
+ INSERT INTO public.contacts(account_id,user_id,phone,name) VALUES(a,u,'15550000095','Keep name') RETURNING id INTO ct;
+ INSERT INTO public.conversations(account_id,user_id,contact_id,status,unread_count)
+ VALUES(a,u,ct,'closed',3) RETURNING id INTO conv;
+ INSERT INTO public.coexistence_import_sessions(account_id,config_id,phone_number_id,waba_id,requested_by,allow_history,allow_contacts)
+ VALUES(a,cfg,'100095','200095',u,true,true) RETURNING id INTO sess;
+ INSERT INTO public.coexistence_import_items(session_id,item_key,kind,encrypted_payload,source_at)
+ VALUES(sess,repeat('a',64),'history','fake-h',now()),(sess,repeat('b',64),'contact','fake-c',now()),(sess,repeat('c',64),'contact','fake-new',now());
+ IF public.review_coexistence_import_item(a,u,sess,repeat('a',64),'fake-h','history',null,null,null,'{}') <> 'unavailable' THEN
+  RAISE EXCEPTION 'open session was approved'; END IF;
+ UPDATE public.coexistence_import_sessions SET state='stopped' WHERE id=sess;
+ IF public.review_coexistence_import_item(a,other_user,sess,repeat('a',64),'fake-h','history',null,null,null,'{}') <> 'unavailable'
+ OR public.review_coexistence_import_item(a,u,sess,repeat('a',64),'wrong','history',null,null,null,'{}') <> 'unavailable' THEN
+  RAISE EXCEPTION 'cross-account reviewer or wrong ciphertext accepted'; END IF;
+ IF public.review_coexistence_import_item(a,u,sess,repeat('a',64),'fake-h','history',null,null,null,'{}') <> 'archived'
+ OR public.review_coexistence_import_item(a,u,sess,repeat('a',64),'fake-h','history',null,null,null,'{}') <> 'archived' THEN
+  RAISE EXCEPTION 'archive or replay failed'; END IF;
+ IF public.review_coexistence_import_item(a,u,sess,repeat('b',64),'fake-c','contact','15550000095',null,'Do not replace',array['15550000095']) <> 'contact_existing'
+ OR public.review_coexistence_import_item(a,u,sess,repeat('c',64),'fake-new','contact','15550000097',null,'New',array['15550000097']) <> 'contact_created' THEN
+  RAISE EXCEPTION 'contact import failed'; END IF;
+ IF (SELECT count(*) FROM public.coexistence_history_archive WHERE account_id=a)<>1
+ OR EXISTS(SELECT 1 FROM public.messages WHERE conversation_id=conv)
+ OR NOT EXISTS(SELECT 1 FROM public.conversations WHERE id=conv AND status='closed' AND unread_count=3 AND last_inbound_at IS NULL AND last_reply_at IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM public.contacts WHERE id=ct AND name='Keep name')
+ OR NOT EXISTS(SELECT 1 FROM public.contacts WHERE account_id=a AND phone='15550000097' AND name='New') THEN
+  RAISE EXCEPTION 'live thread mutation, archive duplicate, or contact overwrite'; END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

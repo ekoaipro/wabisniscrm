@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {CoexistenceReviewPanel} from './coexistence-review-panel';
 
 type Session={id:string;phone_number_id:string;state:string;expires_at:string;reported_progress:number|null;historyCount:number;contactCount:number;allow_history:boolean;allow_contacts:boolean;};
 type Candidate={kind:'history'|'contact';phone?:string;userId?:string;name?:string|null;timestamp:string;direction?:string;text?:string};
@@ -68,7 +69,8 @@ export function CoexistenceImportPanel() {
         <p className="whitespace-pre-wrap">{item.kind==='history'?item.text:(item.name??'Unnamed contact')}</p>
         <p className="text-xs text-muted-foreground">{new Date(item.timestamp).toLocaleString()}</p>
       </li>)}</ul>}
-      <label className="flex gap-2"><input type="checkbox" checked={discard} onChange={e=>setDiscard(e.target.checked)} disabled={busy}/> I want to permanently discard this staged preview only (not existing CRM data).</label>
+      {session.state!=='open'&&session.state!=='denied'&&<CoexistenceReviewPanel key={session.id} sessionId={session.id}/>}
+      <label className="flex gap-2"><input type="checkbox" checked={discard} onChange={e=>setDiscard(e.target.checked)} disabled={busy}/> I want to permanently discard this staged preview only (not existing CRM data or approved archive).</label>
       <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={busy||!discard} onClick={()=>void run({action:'discard',sessionId:session.id,confirm:'DISCARD STAGED DATA'})}>Discard staged preview</button>
     </div>}
     <button type="button" className="rounded border px-3 py-2" disabled={busy} onClick={()=>void read()}>Refresh status</button>
