@@ -70,6 +70,8 @@ vi.mock('@supabase/supabase-js', () => ({
                   data: [
                     {
                       id: 'cfg-1',
+                      waba_id: '200',
+                      status: 'connected',
                       account_id: 'acc-1',
                       user_id: 'user-1',
                       access_token: 'enc',
@@ -1398,5 +1400,49 @@ describe('Coexistence events are isolated from live inbound automations', () => 
     expect(h.dispatchInboundToFlows).not.toHaveBeenCalled();
     expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
     expect(h.applyMessageStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('mobile-origin text echo pilot', () => {
+  async function deliver(waba = '200') {
+    const body = { entry: [{ id:waba, changes: [{ field:'smb_message_echoes', value:{
+      messaging_product:'whatsapp', metadata:{phone_number_id:'100',display_phone_number:'15550783881'},
+      message_echoes:[{id:'wamid.ECHO1',from:'15550783881',to:'15551230000',timestamp:'1700000000',type:'text',text:{body:'Phone response'}}],
+    } }] }] };
+    await POST(signedPost(JSON.stringify(body)));
+    for (const cb of h.state.afterCallbacks) await cb();
+  }
+  it('persists a signed allowlisted echo as outbound only', async () => {
+    vi.stubEnv('META_COEXISTENCE_ECHO_PHONE_IDS','100');
+    try {
+      await deliver();
+      expect(h.state.rpcCalls).toEqual([{name:'persist_coexistence_text_echo',args:{
+        p_account_id:'acc-1',p_config_id:'cfg-1',p_phone_id:'100',p_waba_id:'200',
+        p_conversation_id:'conv-1',p_wamid:'wamid.ECHO1',p_text:'Phone response',p_created_at:new Date(1700000000000).toISOString(),
+      }}]);
+      expect(h.state.upsertCalls).toHaveLength(0);
+      expect(h.state.firstInboundClaims).toBe(0);
+      expect(h.runAutomationsForTrigger).not.toHaveBeenCalled();
+      expect(h.dispatchInboundToFlows).not.toHaveBeenCalled();
+      expect(h.resumeAwaitingReply).not.toHaveBeenCalled();
+      expect(h.dispatchInboundToAiReply).not.toHaveBeenCalled();
+      expect(h.dispatchWebhookEvent).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it('ignores phones not explicitly opted in', async () => {
+    vi.stubEnv('META_COEXISTENCE_ECHO_PHONE_IDS','');
+    try {
+      await deliver();
+      expect(h.state.whatsappConfigLookups).toHaveLength(0);
+      expect(h.state.rpcCalls).toHaveLength(0);
+    } finally { vi.unstubAllEnvs(); }
+  });
+  it('rejects a mismatched WABA before any echo write', async () => {
+    vi.stubEnv('META_COEXISTENCE_ECHO_PHONE_IDS','100');
+    try {
+      await deliver('999');
+      expect(h.state.rpcCalls).toHaveLength(0);
+      expect(h.state.contactInserts).toHaveLength(0);
+    } finally { vi.unstubAllEnvs(); }
   });
 });

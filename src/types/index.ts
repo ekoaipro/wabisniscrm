@@ -275,6 +275,8 @@ export interface Message {
    * badge in the inbox. Migration 033.
    */
   ai_generated?: boolean;
+  /** Sent from WhatsApp Business app / linked device, not a CRM agent. */
+  mobile_echo?: boolean;
   /**
    * Meta's reason for a failed send, from the `failed` status webhook's
    * `errors[0]` (code / title / error_data.details). Only set when

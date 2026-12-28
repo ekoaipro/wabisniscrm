@@ -452,6 +452,8 @@
       "buttonReply": "Resposta de botão",
       "interactiveReply": "[Resposta interativa]",
       "unsupported": "[Tipo de mensagem não suportado]",
+      "mobileEcho": "App WhatsApp",
+      "mobileEchoTitle": "Enviada pelo WhatsApp Business ou dispositivo vinculado",
       "aiBadge": "IA",
       "aiBadgeTitle": "Enviada automaticamente pelo assistente de IA",
       "notDelivered": "Não entregue",

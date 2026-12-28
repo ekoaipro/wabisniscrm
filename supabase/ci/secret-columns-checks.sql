@@ -202,3 +202,62 @@ BEGIN
 END $$;
 RESET ROLE;
 ROLLBACK;
+
+-- Coexistence mobile echoes: fake fixtures, no external services, rollback.
+BEGIN;
+DO $$
+DECLARE
+  fn text := 'public.persist_coexistence_text_echo(uuid,uuid,text,text,uuid,text,text,timestamptz)';
+BEGIN
+  IF has_function_privilege('authenticated',fn,'EXECUTE')
+     OR has_function_privilege('anon',fn,'EXECUTE')
+     OR NOT has_function_privilege('service_role',fn,'EXECUTE') THEN
+    RAISE EXCEPTION 'mobile echo RPC privileges incorrect';
+  END IF;
+END $$;
+INSERT INTO auth.users(id,email) VALUES
+  ('c0000000-0000-4000-8000-000000000091','mobile-echo@ci.test'),
+  ('c0000000-0000-4000-8000-000000000092','mobile-other@ci.test');
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE
+  u uuid := 'c0000000-0000-4000-8000-000000000091';
+  u2 uuid := 'c0000000-0000-4000-8000-000000000092';
+  a uuid;
+  a2 uuid;
+  cfg uuid;
+  ct uuid;
+  ct2 uuid;
+  conv uuid;
+  conv2 uuid;
+  t timestamptz := now() - interval '1 minute';
+BEGIN
+  SELECT account_id INTO a FROM public.profiles WHERE user_id=u;
+  SELECT account_id INTO a2 FROM public.profiles WHERE user_id=u2;
+  INSERT INTO public.whatsapp_config(account_id,user_id,phone_number_id,waba_id,access_token,status)
+  VALUES(a,u,'100091','200091','test-cipher','connected') RETURNING id INTO cfg;
+  INSERT INTO public.contacts(account_id,user_id,phone,name) VALUES(a,u,'15550000091','Test') RETURNING id INTO ct;
+  INSERT INTO public.contacts(account_id,user_id,phone,name) VALUES(a2,u2,'15550000092','Other') RETURNING id INTO ct2;
+  INSERT INTO public.conversations(account_id,user_id,contact_id,unread_count,status)
+  VALUES(a,u,ct,3,'closed') RETURNING id INTO conv;
+  INSERT INTO public.conversations(account_id,user_id,contact_id)
+  VALUES(a2,u2,ct2) RETURNING id INTO conv2;
+
+  IF public.persist_coexistence_text_echo(a,cfg,'100091','200091',conv2,'wamid.BAD','bad',t)
+    OR public.persist_coexistence_text_echo(a,cfg,'100091','wrong',conv,'wamid.BAD','bad',t) THEN
+    RAISE EXCEPTION 'cross-account or wrong-WABA echo accepted';
+  END IF;
+  IF NOT public.persist_coexistence_text_echo(a,cfg,'100091','200091',conv,'wamid.NEW','New',t)
+     OR public.persist_coexistence_text_echo(a,cfg,'100091','200091',conv,'wamid.NEW','Duplicate',t) THEN
+    RAISE EXCEPTION 'echo insert/dedup failure';
+  END IF;
+  IF NOT public.persist_coexistence_text_echo(a,cfg,'100091','200091',conv,'wamid.OLD','Old',t-interval '1 minute') THEN
+    RAISE EXCEPTION 'late unique echo was not stored';
+  END IF;
+  IF (SELECT count(*) FROM public.messages WHERE conversation_id=conv AND mobile_echo AND sender_type='agent' AND sender_id IS NULL) <> 2
+    OR NOT EXISTS(SELECT 1 FROM public.conversations WHERE id=conv AND last_message_text='New' AND unread_count=3 AND status='closed') THEN
+    RAISE EXCEPTION 'duplicate, late preview or unread/status regression';
+  END IF;
+END $$;
+RESET ROLE;
+ROLLBACK;

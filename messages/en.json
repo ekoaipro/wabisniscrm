@@ -452,6 +452,8 @@
       "buttonReply": "Button reply",
       "interactiveReply": "[Interactive reply]",
       "unsupported": "[Unsupported message type]",
+      "mobileEcho": "WhatsApp app",
+      "mobileEchoTitle": "Sent from WhatsApp Business app or linked device",
       "aiBadge": "AI",
       "aiBadgeTitle": "Sent automatically by the AI assistant",
       "notDelivered": "Not delivered",

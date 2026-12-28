@@ -427,6 +427,11 @@ export function MessageBubble({
               (always outbound, so it sits on the primary fill). Lets
               agents tell an AI reply from their own / a Flow's at a
               glance. */}
+          {message.mobile_echo && (
+            <span className="rounded-full bg-primary-foreground/20 px-1.5 py-px text-[9px] font-semibold text-primary-foreground" title={t("mobileEchoTitle")}>
+              {t("mobileEcho")}
+            </span>
+          )}
           {message.ai_generated && (
             <span
               className="inline-flex items-center gap-0.5 rounded-full bg-primary-foreground/20 px-1.5 py-px text-[9px] font-semibold uppercase leading-none tracking-wide text-primary-foreground"

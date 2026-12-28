@@ -36,6 +36,7 @@ import {
   handleTemplateWebhookChange,
   isTemplateWebhookField,
 } from '@/lib/whatsapp/template-webhook'
+import { echoPhoneEnabled, parseCoexistenceTextEchoes } from '@/lib/whatsapp/coexistence-echo'
 import { applyMessageStatus } from '@/lib/whatsapp/message-status-sync'
 
 // The `after()` callback in POST runs within this route's max duration.
@@ -353,8 +354,12 @@ async function processWebhook(
         continue
       }
 
-      // Coexistence history/state/echo events are NOT live inbound messages.
-      // Until dedicated handlers exist, never pass them to automations/AI.
+      // Mobile-origin messages have their own outbound-only path.
+      if (change.field === 'smb_message_echoes') {
+        await processCoexistenceEcho(change.value, entry.id, signer)
+        continue
+      }
+      // History/state/other echo events must never trigger live automation.
       if (change.field !== 'messages') continue
       const value = change.value
 
@@ -440,6 +445,40 @@ async function processWebhook(
         )
       }
     }
+  }
+}
+
+async function processCoexistenceEcho(raw: unknown, wabaId: string, signer: WebhookSigner) {
+  const parsed = parseCoexistenceTextEchoes(raw)
+  if (!parsed?.messages.length || !/^\d{1,32}$/.test(wabaId) ||
+      !echoPhoneEnabled(parsed.phoneId, process.env.META_COEXISTENCE_ECHO_PHONE_IDS)) return
+
+  const db = supabaseAdmin()
+  const { data: configs, error } = await db.from('whatsapp_config')
+    .select('*').eq('phone_number_id', parsed.phoneId)
+  if (error || configs?.length !== 1) return
+  const config = configs[0]
+  if (config.waba_id !== wabaId || config.status !== 'connected' ||
+      !(await isSignedByAccountApp(db, config, signer))) return
+
+  for (const echo of parsed.messages) {
+    // Deliberately omit contacts[] fallback: the payload describes the
+    // recipient, not the business that sent the message.
+    const identity = resolveInboundIdentity({ from: echo.recipientPhone, from_user_id: echo.recipientUserId })
+    if (!hasUsableIdentity(identity)) continue
+    const contact = await findOrCreateContact(config.account_id, config.user_id, identity)
+    if (!contact) continue
+    const thread = await findOrCreateConversation(config.account_id, config.user_id, contact.contact.id)
+    if (!thread) continue
+    const result = await db.rpc('persist_coexistence_text_echo', {
+      p_account_id: config.account_id, p_config_id: config.id,
+      p_phone_id: parsed.phoneId, p_waba_id: wabaId,
+      p_conversation_id: thread.conversation.id, p_wamid: echo.id,
+      p_text: echo.text, p_created_at: echo.timestamp,
+    })
+    if (result.error) console.warn('[webhook] coexistence text echo persistence failed')
+    // No inbound helper, AI, flows, notifications, unread bumps,
+    // broadcast reply counters, or external delivery callbacks.
   }
 }
 
