@@ -8,7 +8,7 @@ import { metaApiBase, metaApiVersion } from '@/lib/whatsapp/meta-version'
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit'
 
 let admin: ReturnType<typeof createAdminClient> | null = null
-function supabaseAdmin() {
+function supabaseAdmin(): any {
   if (!admin) admin = createAdminClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
