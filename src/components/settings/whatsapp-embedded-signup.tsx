@@ -23,12 +23,13 @@ declare global {
 
 type SignupSession = { wabaId: string; phoneNumberId: string };
 
-const APP_ID = process.env.NEXT_PUBLIC_META_APP_ID;
-const CONFIG_ID = process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID;
 const GRAPH_VERSION = 'v25.0';
 
 export function WhatsAppEmbeddedSignup() {
   const [sdkReady, setSdkReady] = useState(false);
+  const [appId, setAppId] = useState('');
+  const [configId, setConfigId] = useState('');
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [pin, setPin] = useState('');
   const sessionRef = useRef<SignupSession | null>(null);
@@ -66,7 +67,17 @@ export function WhatsAppEmbeddedSignup() {
   }, [pin]);
 
   useEffect(() => {
-    if (!APP_ID || !CONFIG_ID) return;
+    let active = true;
+    fetch('/api/whatsapp/embedded-signup', { cache: 'no-store' }).then((response) => response.json()).then((data) => {
+      if (!active) return;
+      if (data.configured && data.appId && data.configId) { setAppId(data.appId); setConfigId(data.configId); }
+      setConfigLoaded(true);
+    }).catch(() => { if (active) setConfigLoaded(true); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!appId || !configId) return;
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== 'https://www.facebook.com' && event.origin !== 'https://web.facebook.com') return;
       if (typeof event.data !== 'string') return;
@@ -87,11 +98,11 @@ export function WhatsAppEmbeddedSignup() {
     window.addEventListener('message', onMessage);
 
     if (window.FB) {
-      window.FB.init({ appId: APP_ID, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
+      window.FB.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
       setSdkReady(true);
     } else {
       window.fbAsyncInit = () => {
-        window.FB?.init({ appId: APP_ID, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
+        window.FB?.init({ appId: appId, autoLogAppEvents: true, xfbml: false, version: GRAPH_VERSION });
         setSdkReady(true);
       };
       if (!document.getElementById('facebook-jssdk')) {
@@ -109,7 +120,7 @@ export function WhatsAppEmbeddedSignup() {
   }, [finishSignup]);
 
   function launchSignup() {
-    if (!window.FB || !sdkReady || !CONFIG_ID) {
+    if (!window.FB || !sdkReady || !configId) {
       toast.error('Meta SDK belum siap atau konfigurasi Embedded Signup belum tersedia.');
       return;
     }
@@ -127,14 +138,16 @@ export function WhatsAppEmbeddedSignup() {
       // Meta returns the authorization code and session-info message on separate channels.
       void finishSignup();
     }, {
-      config_id: CONFIG_ID,
+      config_id: configId,
       response_type: 'code',
       override_default_response_type: true,
       extras: { setup: {} },
     });
   }
 
-  if (!APP_ID || !CONFIG_ID) {
+  if (!configLoaded) return <Card><CardContent className="flex items-center gap-2 py-5 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Memuat konfigurasi Meta...</CardContent></Card>;
+
+  if (!appId || !configId) {
     return (
       <Card>
         <CardHeader>
@@ -142,7 +155,7 @@ export function WhatsAppEmbeddedSignup() {
           <CardDescription>Embedded Signup belum dikonfigurasi pada environment browser.</CardDescription>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          Tambahkan NEXT_PUBLIC_META_APP_ID dan NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID di Vercel, lalu redeploy.
+          Tambahkan NEXT_PUBLIC_META_appId dan NEXT_PUBLIC_META_EMBEDDED_SIGNUP_configId di Vercel, lalu redeploy.
         </CardContent>
       </Card>
     );
